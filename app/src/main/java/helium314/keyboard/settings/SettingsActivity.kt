@@ -127,7 +127,12 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                     else if (showWelcomeWizard) {
                         WelcomeWizard(close = { showWelcomeWizard = false }, finish = this::finish)
                     } else {
-                        SettingsNavHost(onClickBack = { this.finish() })
+                        Column {
+                            androidx.compose.material3.Button(onClick = {
+                                startActivity(Intent(this@SettingsActivity, com.whispertype.SetupActivity::class.java))
+                            }) { Text("Offline voice models") }
+                            SettingsNavHost(onClickBack = { this.finish() })
+                        }
                         if (crashReports.isNotEmpty()) {
                             val ctx = LocalContext.current
                             ConfirmationDialog(
