@@ -14,6 +14,20 @@ object VoiceCapture {
  private val main=Handler(Looper.getMainLooper())
  private var indicator: android.widget.PopupWindow? = null
  private fun hideIndicator() { indicator?.dismiss(); indicator=null }
+ private fun showProcessing(ime:InputMethodService) {
+  hideIndicator()
+  val anchor=ime.window?.window?.decorView ?: return
+  val panel=android.widget.LinearLayout(ime).apply {
+   orientation=android.widget.LinearLayout.HORIZONTAL
+   gravity=android.view.Gravity.CENTER_VERTICAL
+   val pad=(12*resources.displayMetrics.density).toInt()
+   setPadding(pad,pad,pad,pad)
+   setBackgroundColor(android.graphics.Color.rgb(35,35,38))
+   addView(android.widget.ProgressBar(ime),android.widget.LinearLayout.LayoutParams(pad*2,pad*2))
+   addView(android.widget.TextView(ime).apply { text="  Transcribing offline…"; setTextColor(android.graphics.Color.WHITE); textSize=16f })
+  }
+  indicator=android.widget.PopupWindow(panel,android.view.ViewGroup.LayoutParams.WRAP_CONTENT,android.view.ViewGroup.LayoutParams.WRAP_CONTENT,false).apply { isTouchable=false; showAtLocation(anchor,android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,0,0) }
+ }
  private fun showIndicator(ime:InputMethodService) {
   hideIndicator()
   val anchor=ime.window?.window?.decorView ?: return
@@ -21,7 +35,7 @@ object VoiceCapture {
   indicator=android.widget.PopupWindow(stop,android.view.ViewGroup.LayoutParams.WRAP_CONTENT,android.view.ViewGroup.LayoutParams.WRAP_CONTENT,false).apply { isTouchable=true; showAtLocation(anchor,android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL,0,0) }
  }
  @JvmStatic fun toggle(ime:InputMethodService) {
-  if(recording.getAndSet(false)) { hideIndicator(); return }
+  if(recording.getAndSet(false)) { runCatching { showProcessing(ime) }; return }
   if(!busy.compareAndSet(false,true)) return
   fun notice(s:String) { main.post { Toast.makeText(ime,s,Toast.LENGTH_SHORT).show() } }
   val model=File(ime.filesDir,"model.bin")
@@ -40,8 +54,8 @@ object VoiceCapture {
     val mic=AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,maxOf(min,6400))
     val audio=ShortArray(960000); var n=0
     try { check(mic.state==AudioRecord.STATE_INITIALIZED); mic.startRecording(); while(recording.get() && n<audio.size && ime.currentInputConnection===connection && ime.isInputViewShown) { val k=mic.read(audio,n,minOf(1600,audio.size-n)); check(k>0); n+=k } } finally { recording.set(false); runCatching { mic.stop() }; mic.release() }
-    if(n>=1600) { notice("Transcribing offline"); val result=Engine.transcribe(model.absolutePath,audio.copyOf(n),"auto")?.trim(); main.post { if(ime.currentInputConnection===connection && ime.isInputViewShown && !result.isNullOrBlank()) connection.commitText(result,1) } }
-   } catch(e:Throwable) { notice(e.message ?: "Transcription failed") } finally { recording.set(false); busy.set(false); main.post { hideIndicator() } }
+    if(n>=1600) { main.post { runCatching { showProcessing(ime) } }; val result=Engine.transcribe(model.absolutePath,audio.copyOf(n),"auto")?.trim(); main.post { if(result.isNullOrBlank()) Toast.makeText(ime,"No speech recognized",Toast.LENGTH_SHORT).show() else if(ime.currentInputConnection===connection && ime.isInputViewShown) connection.commitText(result,1) else Toast.makeText(ime,"Text field changed; transcription not inserted",Toast.LENGTH_SHORT).show() } }
+   } catch(e:Throwable) { notice(e.message ?: "Transcription failed") } finally { recording.set(false); main.post { hideIndicator(); busy.set(false) } }
   }.start()
  }
 }
