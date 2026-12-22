@@ -26,6 +26,18 @@ class App : Application() {
         super.onCreate()
         app = this
         val ctx: Context = this
+        // Apply the redesigned defaults once, including upgrades from older installs.
+        val preferences = prefs()
+        if (!preferences.getBoolean("whispertype_redesign_v2", false)) {
+            preferences.edit()
+                .remove(Settings.PREF_THEME_STYLE)
+                .remove(Settings.PREF_THEME_COLORS)
+                .remove(Settings.PREF_THEME_COLORS_NIGHT)
+                .remove(Settings.PREF_THEME_KEY_BORDERS)
+                .remove(Settings.PREF_THEME_DAY_NIGHT)
+                .putBoolean("whispertype_redesign_v2", true)
+                .commit()
+        }
         DebugFlags.init(this) // needed by several other inits, so do it first
 
         val scope = CoroutineScope(Dispatchers.Default)
