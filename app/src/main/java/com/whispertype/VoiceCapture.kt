@@ -26,7 +26,13 @@ object VoiceCapture {
   fun notice(s:String) { main.post { Toast.makeText(ime,s,Toast.LENGTH_SHORT).show() } }
   val model=File(ime.filesDir,"model.bin")
   val connection=ime.currentInputConnection
-  if(ime.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED || !model.isFile || connection==null) { busy.set(false); ime.startActivity(android.content.Intent(ime,SetupActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); return }
+  if(connection==null) { busy.set(false); notice("Tap a text field before recording"); return }
+  if(ime.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED || !model.isFile) {
+   busy.set(false)
+   notice(if(!model.isFile) "Install the offline Whisper model first" else "Allow microphone access first")
+   ime.startActivity(android.content.Intent(ime,SetupActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+   return
+  }
   recording.set(true); runCatching { showIndicator(ime) }; notice("Listening; tap microphone again to finish")
   Thread {
    try {
