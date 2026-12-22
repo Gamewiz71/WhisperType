@@ -167,13 +167,13 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
                 THEME_DARK -> DefaultColors(
                     themeStyle,
                     hasBorders,
-                    ContextCompat.getColor(context, R.color.gesture_trail_color_lxx_dark),
-                    "#263238".toColorInt(),
-                    "#364248".toColorInt(),
-                    "#2d393f".toColorInt(),
-                    "#364248".toColorInt(),
-                    ContextCompat.getColor(context, R.color.key_text_color_lxx_dark),
-                    ContextCompat.getColor(context, R.color.key_hint_letter_color_lxx_dark),
+                    "#6699FF".toColorInt(),
+                    Color.BLACK,
+                    "#3A3A3C".toColorInt(),
+                    "#18181A".toColorInt(),
+                    "#3A3A3C".toColorInt(),
+                    Color.WHITE,
+                    "#BDBDBD".toColorInt(),
                     keyboardBackground = backgroundImage
                 )
                 THEME_HOLO_WHITE -> DefaultColors(
