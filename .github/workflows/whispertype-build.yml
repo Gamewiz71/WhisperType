@@ -18,7 +18,7 @@ jobs:
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)
           test -n "$SDKMANAGER"
-          "$SDKMANAGER" 'platforms;android-37' 'ndk;28.0.13004108'
+          "$SDKMANAGER" 'platforms;android-36' 'ndk;28.0.13004108'
       - name: Compile Whisper native library
         run: |
           cmake -S app/src/main/whispercpp -B /tmp/whisper-build -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.0.13004108/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-23 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release
