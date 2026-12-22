@@ -145,6 +145,20 @@ class KeyboardSwitcher private constructor() {
         inputView.keyboardView.setHardwareAcceleratedDrawingEnabled(isHardwareAcceleratedDrawingEnabled)
         inputView.keyboardView.setKeyboardActionListener(latinIME.mKeyboardActionListener)
         inputView.root.outlineProvider = insetsUpdater
+        // Keep the keyboard above the system IME navigation controls.
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val root = inputView.root
+            val originalBottom = root.paddingBottom
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+                val reserve = if (Settings.getValues().mIsFloatingKeyboard) 0 else nav
+                val bottom = originalBottom + reserve
+                if (view.paddingBottom != bottom)
+                    view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, bottom)
+                insets
+            }
+            root.requestApplyInsets()
+        }
 
         prefs.registerOnSharedPreferenceChangeListener(inputView.suggestionStripView)
         PointerTracker.switchTo(inputView.keyboardView)
@@ -225,7 +239,7 @@ class KeyboardSwitcher private constructor() {
         }
         val stripContainer = inputView.stripContainer
         val stripHeight = if (stripContainer.isShown) stripContainer.height else 0
-        var visibleTopY = inputHeight - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight
+        var visibleTopY = inputHeight - inputView.root.paddingBottom - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight
         if (Settings.getValues().mIsFloatingKeyboard)
             visibleTopY = themeContext.resources.displayMetrics.heightPixels
 
@@ -240,7 +254,7 @@ class KeyboardSwitcher private constructor() {
             var touchLeft = 0
             var touchTop = if (isShowingPopupKeysPanel) 0 else visibleTopY
             var touchRight = visibleKeyboardView.width
-            var touchBottom = inputHeight + EXTENDED_TOUCHABLE_REGION_HEIGHT // Extend touchable region below the keyboard.
+            var touchBottom = if (inputView.root.paddingBottom > 0) inputHeight - inputView.root.paddingBottom else inputHeight + EXTENDED_TOUCHABLE_REGION_HEIGHT
             if (Settings.getValues().mIsFloatingKeyboard) {
                 val xy = FloatingKeyboardUtils.readPosition(themeContext, Int.MAX_VALUE, Int.MAX_VALUE)
                 touchLeft = xy.first
