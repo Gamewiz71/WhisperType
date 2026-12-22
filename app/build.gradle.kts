@@ -13,8 +13,8 @@ android {
         applicationId = "com.whispertype.keyboard"
         minSdk = 21
         targetSdk = 36
-        versionCode = 4301
-        versionName = "4.3-beta2"
+        versionCode = 4302
+        versionName = "4.3-beta3"
         ndk {
             abiFilters.clear()
             abiFilters.addAll(listOf(if (project.findProperty("whisperEmulator") == "true") "x86_64" else "arm64-v8a"))

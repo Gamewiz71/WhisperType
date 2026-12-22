@@ -10,6 +10,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.widget.*
 import java.io.File
 
@@ -21,8 +23,9 @@ class SetupActivity: Activity() {
  private lateinit var cancel: Button
  private val models=listOf("tiny.en","base.en","small","base","tiny")
  private val labels=listOf("Fast — Tiny English (~42 MB)","Balanced — Base English (~78 MB)","Accurate — Small multilingual (~264 MB)","Balanced — Base multilingual (~78 MB)","Fast — Tiny multilingual (~42 MB)")
- private lateinit var selector: Button
- private val selected get()=prefs.getString("selected","small") ?: "small"
+ private lateinit var modelChoices: RadioGroup
+ private val modelButtons = mutableListOf<RadioButton>()
+ private val selected get()=prefs.getString("selected","small")?.takeIf { it in models } ?: "small"
  private fun modelFor(key:String)=File(filesDir,if(key=="small") "model.bin" else "model-$key.bin")
  private val model get()=modelFor(selected)
  private val prefs get()=getSharedPreferences("model_download",MODE_PRIVATE)
@@ -38,6 +41,7 @@ class SetupActivity: Activity() {
   permission.isEnabled=!granted
  }
  override fun onCreate(state:Bundle?) {
+  setTheme(android.R.style.Theme_Material_NoActionBar)
   super.onCreate(state)
   val pad=(20*resources.displayMetrics.density).toInt()
   status=TextView(this).apply { textSize=18f; setTextColor(Color.WHITE); setPadding(0,pad,0,pad) }
@@ -50,30 +54,55 @@ class SetupActivity: Activity() {
    prefs.edit().remove("id").apply()
    inspect()
   } }
-  selector=Button(this).apply {
-   setOnClickListener {
-    val choices=labels.mapIndexed { i,label -> label + if(modelFor(models[i]).isFile) " (installed)" else "" }.toTypedArray()
-    android.app.AlertDialog.Builder(this@SetupActivity).setTitle("Choose offline model")
-     .setSingleChoiceItems(choices,models.indexOf(selected)) { dialog,position ->
-      if(!importing) {
-       val old=prefs.getLong("id",-1)
-       if(old>=0) manager.remove(old)
-       prefs.edit().remove("id").remove("error").putString("selected",models[position]).apply()
-       dialog.dismiss(); inspect()
-      }
-     }.setNegativeButton("Cancel",null).show()
+  val title=TextView(this).apply { text="Offline voice models"; textSize=24f; setTextColor(Color.WHITE); setPadding(0,0,0,pad/2) }
+  val subtitle=TextView(this).apply { text="Choose a model below, then download it. Smaller models usually transcribe faster."; textSize=15f; setTextColor(0xffcccccc.toInt()); setPadding(0,0,0,pad/2) }
+  modelChoices=RadioGroup(this).apply { orientation=RadioGroup.VERTICAL }
+  for (index in models.indices) {
+   val radio=RadioButton(this).apply {
+    id=View.generateViewId()
+    textSize=16f
+    setTextColor(Color.WHITE)
+    minHeight=(48*resources.displayMetrics.density).toInt()
+    setPadding(0,pad/4,0,pad/4)
+    setOnClickListener { chooseModel(models[index]) }
    }
+   modelButtons.add(radio)
+   modelChoices.addView(radio, RadioGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
   }
   val back=Button(this).apply { text="Return to keyboard"; setOnClickListener { finish() } }
   val panel=LinearLayout(this).apply {
-   orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK); setPadding(pad,pad,pad,pad)
-   for(v in listOf(selector,status,progress,permission,download,cancel,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
+   orientation=LinearLayout.VERTICAL; setBackgroundColor(0xff1c1c1e.toInt()); setPadding(pad,pad,pad,pad)
+   for(v in listOf(title,subtitle,modelChoices,download,status,progress,cancel,permission,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
   }
-  setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); isFillViewport=true; addView(panel) })
+  val scroll=ScrollView(this).apply { setBackgroundColor(0xff1c1c1e.toInt()); isFillViewport=true; addView(panel) }
+  ViewCompat.setOnApplyWindowInsetsListener(scroll) { view,insets ->
+   val bars=insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+   view.setPadding(bars.left,bars.top,bars.right,bars.bottom)
+   insets
+  }
+  setContentView(scroll)
+  ViewCompat.requestApplyInsets(scroll)
   refreshPermission()
+  inspect()
  }
  override fun onResume() { super.onResume(); handler.removeCallbacks(poll); handler.post(poll) }
  override fun onPause() { handler.removeCallbacks(poll); super.onPause() }
+ private fun chooseModel(key:String) {
+  if (importing || key==selected) { inspect(); return }
+  val id=prefs.getLong("id",-1)
+  fun select() {
+   if(id>=0) manager.remove(id)
+   prefs.edit().remove("id").remove("error").putString("selected",key).apply()
+   inspect()
+  }
+  if(id>=0) {
+   modelChoices.check(modelButtons[models.indexOf(selected)].id)
+   android.app.AlertDialog.Builder(this).setTitle("Switch models?")
+    .setMessage("This will cancel the current download. Installed models will be kept.")
+    .setPositiveButton("Switch") { _,_ -> if(!importing) select() }
+    .setNegativeButton("Keep downloading",null).show()
+  } else select()
+ }
  private fun startDownload() {
   try {
    val request=DownloadManager.Request(Uri.parse("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${selected}-q8_0.bin"))
@@ -90,9 +119,12 @@ class SetupActivity: Activity() {
  private fun inspect() {
   if(importing) return
   val id=prefs.getLong("id",-1)
-  selector.isEnabled=!importing
-  selector.text="Choose model: "+labels[models.indexOf(selected).coerceAtLeast(0)]
-  download.text="Download "+selected
+  for(i in models.indices) {
+   modelButtons[i].text=labels[i]+if(modelFor(models[i]).isFile) " — installed" else ""
+   modelButtons[i].isEnabled=!importing
+  }
+  modelChoices.check(modelButtons[models.indexOf(selected)].id)
+  download.text=if(model.isFile) "Selected model installed" else "Download "+selected
   if(id>=0 && model.isFile && prefs.getString("download_model",selected)==selected) {
    manager.remove(id); prefs.edit().remove("id").apply(); inspect(); return
   }
@@ -132,7 +164,7 @@ class SetupActivity: Activity() {
  private fun install(id:Long,total:Long) {
   val key=prefs.getString("download_model",selected) ?: selected
   val target=modelFor(key)
-  importing=true; selector.isEnabled=false; cancel.visibility=View.GONE; status.text="Verifying and installing model…"
+  importing=true; modelButtons.forEach { it.isEnabled=false }; cancel.visibility=View.GONE; status.text="Verifying and installing model…"
   Thread {
    val tmp=File(filesDir,"model-$key.tmp")
    try {
