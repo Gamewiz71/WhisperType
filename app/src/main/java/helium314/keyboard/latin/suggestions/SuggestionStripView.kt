@@ -153,13 +153,13 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
 
         // toolbar keys setup (no need to hide them any more when locked, because then suggestion strip is gone anyway
-        for (key in (getEnabledToolbarKeys(context.prefs()) + ToolbarKey.VOICE).distinct()) {
+        for (key in (listOf(ToolbarKey.EMOJI, ToolbarKey.CLIPBOARD, ToolbarKey.SETTINGS) + getEnabledToolbarKeys(context.prefs()).filter { it != ToolbarKey.VOICE } + ToolbarKey.VOICE).distinct()) {
             val button = createToolbarKey(context, key)
             button.layoutParams = toolbarKeyLayoutParams
             setupKey(button, colors)
             toolbar.addView(button)
         }
-        for (pinnedKey in (getPinnedToolbarKeys(context.prefs()) + ToolbarKey.VOICE).distinct()) {
+        for (pinnedKey in (listOf(ToolbarKey.EMOJI) + getPinnedToolbarKeys(context.prefs()).filter { it != ToolbarKey.VOICE } + ToolbarKey.VOICE).distinct()) {
             val button = createToolbarKey(context, pinnedKey)
             button.layoutParams = toolbarKeyLayoutParams
             setupKey(button, colors)
