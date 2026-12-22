@@ -17,7 +17,7 @@ android {
         versionName = "4.3-beta2"
         ndk {
             abiFilters.clear()
-            abiFilters.addAll(listOf("arm64-v8a"))
+            abiFilters.addAll(listOf(if (project.findProperty("whisperEmulator") == "true") "x86_64" else "arm64-v8a"))
         }
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
