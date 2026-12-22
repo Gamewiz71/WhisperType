@@ -26,7 +26,27 @@ jobs:
           mkdir -p app/src/main/jniLibs/arm64-v8a
           cp /tmp/whisper-build/libwhispertype.so app/src/main/jniLibs/arm64-v8a/
       - run: chmod +x gradlew && ./gradlew :app:assembleDebugNoMinify --stacktrace
+      - name: Permanently sign APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.WHISPERTYPE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.WHISPERTYPE_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64"
+          test -n "$KEYSTORE_PASSWORD"
+          umask 077
+          KEYSTORE=$(mktemp)
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -n "$APKSIGNER"
+          mkdir -p signed
+          APK=$(find app/build/outputs/apk/debugNoMinify -name '*.apk' -type f -print -quit)
+          test -n "$APK"
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias whispertype --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --out signed/WhisperType.apk "$APK"
+          "$APKSIGNER" verify --verbose --print-certs signed/WhisperType.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: WhisperType-debug
-          path: app/build/outputs/apk/**/*.apk
+          name: WhisperType-signed
+          path: signed/WhisperType.apk
+          if-no-files-found: error
