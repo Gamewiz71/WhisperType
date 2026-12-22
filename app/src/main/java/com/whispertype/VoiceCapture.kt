@@ -8,9 +8,32 @@ import android.os.Looper
 import android.widget.Toast
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.Executors
 object VoiceCapture {
  private val recording=AtomicBoolean(false)
  private val busy=AtomicBoolean(false)
+ private val preloading=AtomicBoolean(false)
+ private val preloadWorker=Executors.newSingleThreadExecutor()
+ // Warm only the installed, selected model. No microphone, audio, or inference is used.
+ @JvmStatic fun preload(ime:InputMethodService) {
+  if(busy.get() || ime.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED ||
+      !preloading.compareAndSet(false,true)) return
+  val context=ime.applicationContext
+  preloadWorker.execute {
+   try {
+    if(!busy.get()) {
+     val key=context.getSharedPreferences("model_download",android.content.Context.MODE_PRIVATE).getString("selected","small") ?: "small"
+     val model=File(context.filesDir,if(key=="small") "model.bin" else "model-$key.bin")
+     if(model.isFile && !Engine.preload(model.absolutePath))
+      android.util.Log.w("WhisperType","Could not preload selected model")
+    }
+   } catch(e:Throwable) {
+    android.util.Log.w("WhisperType","Model preload failed",e)
+   } finally {
+    preloading.set(false)
+   }
+  }
+ }
  private val main=Handler(Looper.getMainLooper())
  private var indicator: android.widget.PopupWindow? = null
  private fun hideIndicator() { indicator?.dismiss(); indicator=null }
