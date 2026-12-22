@@ -18,7 +18,7 @@ object VoiceCapture {
   fun notice(s:String) { main.post { Toast.makeText(ime,s,Toast.LENGTH_SHORT).show() } }
   val model=File(ime.filesDir,"model.bin")
   val connection=ime.currentInputConnection
-  if(ime.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED || !model.isFile || connection==null) { busy.set(false); notice("Grant microphone permission and install model.bin first"); return }
+  if(ime.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED || !model.isFile || connection==null) { busy.set(false); ime.startActivity(android.content.Intent(ime,SetupActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); return }
   recording.set(true); notice("Listening; tap microphone again to finish")
   Thread {
    try {
