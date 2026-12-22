@@ -21,7 +21,7 @@ class SetupActivity: Activity() {
  private lateinit var cancel: Button
  private val models=listOf("tiny.en","base.en","small","base","tiny")
  private val labels=listOf("Fast — Tiny English (~42 MB)","Balanced — Base English (~78 MB)","Accurate — Small multilingual (~264 MB)","Balanced — Base multilingual (~78 MB)","Fast — Tiny multilingual (~42 MB)")
- private lateinit var selector: Spinner
+ private lateinit var selector: Button
  private val selected get()=prefs.getString("selected","small") ?: "small"
  private fun modelFor(key:String)=File(filesDir,if(key=="small") "model.bin" else "model-$key.bin")
  private val model get()=modelFor(selected)
@@ -50,14 +50,18 @@ class SetupActivity: Activity() {
    prefs.edit().remove("id").apply()
    inspect()
   } }
-  selector=Spinner(this).apply {
-   adapter=ArrayAdapter(this@SetupActivity,android.R.layout.simple_spinner_dropdown_item,labels)
-   setSelection(models.indexOf(selected).coerceAtLeast(0))
-   onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
-    override fun onNothingSelected(parent:AdapterView<*>?) {}
-    override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) {
-     if(prefs.getLong("id",-1)<0 && !importing) { prefs.edit().putString("selected",models[position]).remove("error").apply(); inspect() }
-    }
+  selector=Button(this).apply {
+   setOnClickListener {
+    val choices=labels.mapIndexed { i,label -> label + if(modelFor(models[i]).isFile) " (installed)" else "" }.toTypedArray()
+    android.app.AlertDialog.Builder(this@SetupActivity).setTitle("Choose offline model")
+     .setSingleChoiceItems(choices,models.indexOf(selected)) { dialog,position ->
+      if(!importing) {
+       val old=prefs.getLong("id",-1)
+       if(old>=0) manager.remove(old)
+       prefs.edit().remove("id").remove("error").putString("selected",models[position]).apply()
+       dialog.dismiss(); inspect()
+      }
+     }.setNegativeButton("Cancel",null).show()
    }
   }
   val back=Button(this).apply { text="Return to keyboard"; setOnClickListener { finish() } }
@@ -86,7 +90,12 @@ class SetupActivity: Activity() {
  private fun inspect() {
   if(importing) return
   val id=prefs.getLong("id",-1)
-  selector.isEnabled=id<0
+  selector.isEnabled=!importing
+  selector.text="Choose model: "+labels[models.indexOf(selected).coerceAtLeast(0)]
+  download.text="Download "+selected
+  if(id>=0 && model.isFile && prefs.getString("download_model",selected)==selected) {
+   manager.remove(id); prefs.edit().remove("id").apply(); inspect(); return
+  }
   if(id<0) {
    status.text=if(model.isFile) "$selected installed and selected. Return to your keyboard." else prefs.getString("error","One-time offline model download required.")
    progress.visibility=View.GONE; cancel.visibility=View.GONE; download.isEnabled=!model.isFile
@@ -123,7 +132,7 @@ class SetupActivity: Activity() {
  private fun install(id:Long,total:Long) {
   val key=prefs.getString("download_model",selected) ?: selected
   val target=modelFor(key)
-  importing=true; cancel.visibility=View.GONE; status.text="Verifying and installing model…"
+  importing=true; selector.isEnabled=false; cancel.visibility=View.GONE; status.text="Verifying and installing model…"
   Thread {
    val tmp=File(filesDir,"model-$key.tmp")
    try {
