@@ -131,7 +131,7 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                             androidx.compose.material3.Button(onClick = {
                                 startActivity(Intent(this@SettingsActivity, com.whispertype.SetupActivity::class.java))
                             }) { Text("Offline voice models") }
-                            SettingsNavHost(onClickBack = { this.finish() })
+                            SettingsNavHost(onClickBack = { this@SettingsActivity.finish() })
                         }
                         if (crashReports.isNotEmpty()) {
                             val ctx = LocalContext.current
