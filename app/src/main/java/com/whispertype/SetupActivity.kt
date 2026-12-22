@@ -19,7 +19,12 @@ class SetupActivity: Activity() {
  private lateinit var download: Button
  private lateinit var progress: ProgressBar
  private lateinit var cancel: Button
- private val model get()=File(filesDir,"model.bin")
+ private val models=listOf("tiny.en","base.en","small","base","tiny")
+ private val labels=listOf("Fast — Tiny English (~42 MB)","Balanced — Base English (~78 MB)","Accurate — Small multilingual (~264 MB)","Balanced — Base multilingual (~78 MB)","Fast — Tiny multilingual (~42 MB)")
+ private lateinit var selector: Spinner
+ private val selected get()=prefs.getString("selected","small") ?: "small"
+ private fun modelFor(key:String)=File(filesDir,if(key=="small") "model.bin" else "model-$key.bin")
+ private val model get()=modelFor(selected)
  private val prefs get()=getSharedPreferences("model_download",MODE_PRIVATE)
  private val manager get()=getSystemService(DOWNLOAD_SERVICE) as DownloadManager
  private val handler=Handler(Looper.getMainLooper())
@@ -45,10 +50,20 @@ class SetupActivity: Activity() {
    prefs.edit().remove("id").apply()
    inspect()
   } }
+  selector=Spinner(this).apply {
+   adapter=ArrayAdapter(this@SetupActivity,android.R.layout.simple_spinner_dropdown_item,labels)
+   setSelection(models.indexOf(selected).coerceAtLeast(0))
+   onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
+    override fun onNothingSelected(parent:AdapterView<*>?) {}
+    override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) {
+     if(prefs.getLong("id",-1)<0 && !importing) { prefs.edit().putString("selected",models[position]).remove("error").apply(); inspect() }
+    }
+   }
+  }
   val back=Button(this).apply { text="Return to keyboard"; setOnClickListener { finish() } }
   val panel=LinearLayout(this).apply {
    orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK); setPadding(pad,pad,pad,pad)
-   for(v in listOf(status,progress,permission,download,cancel,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
+   for(v in listOf(selector,status,progress,permission,download,cancel,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
   }
   setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); isFillViewport=true; addView(panel) })
   refreshPermission()
@@ -57,22 +72,23 @@ class SetupActivity: Activity() {
  override fun onPause() { handler.removeCallbacks(poll); super.onPause() }
  private fun startDownload() {
   try {
-   val request=DownloadManager.Request(Uri.parse("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q8_0.bin"))
+   val request=DownloadManager.Request(Uri.parse("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${selected}-q8_0.bin"))
     .setTitle("WhisperType offline model")
     .setDescription("Downloading speech recognition model")
     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
     .setAllowedOverMetered(true)
     .setAllowedOverRoaming(false)
    val id=manager.enqueue(request)
-   prefs.edit().putLong("id",id).remove("error").apply()
+   prefs.edit().putLong("id",id).putString("download_model",selected).remove("error").apply()
    inspect()
   } catch(e:Exception) { prefs.edit().putString("error","Unable to start: "+e.message).apply(); inspect() }
  }
  private fun inspect() {
   if(importing) return
   val id=prefs.getLong("id",-1)
-  if(model.isFile || id<0) {
-   status.text=if(model.isFile) "Whisper model installed. Return to your keyboard." else prefs.getString("error","One-time offline model download required.")
+  selector.isEnabled=id<0
+  if(id<0) {
+   status.text=if(model.isFile) "$selected installed and selected. Return to your keyboard." else prefs.getString("error","One-time offline model download required.")
    progress.visibility=View.GONE; cancel.visibility=View.GONE; download.isEnabled=!model.isFile
    return
   }
@@ -105,16 +121,18 @@ class SetupActivity: Activity() {
   manager.remove(id); prefs.edit().remove("id").putString("error",message).apply(); inspect()
  }
  private fun install(id:Long,total:Long) {
+  val key=prefs.getString("download_model",selected) ?: selected
+  val target=modelFor(key)
   importing=true; cancel.visibility=View.GONE; status.text="Verifying and installing model…"
   Thread {
-   val tmp=File(filesDir,"model.tmp")
+   val tmp=File(filesDir,"model-$key.tmp")
    try {
     manager.openDownloadedFile(id).use { fd ->
      java.io.FileInputStream(fd.fileDescriptor).use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
     }
-    check(tmp.length()>100000000 && (total<=0 || tmp.length()==total)) { "Incomplete model file" }
+    check(tmp.length()>30000000 && (total<=0 || tmp.length()==total)) { "Incomplete model file" }
     java.io.DataInputStream(tmp.inputStream()).use { check(it.readInt()==0x6c6d6767) { "Invalid Whisper model header" } }
-    check(tmp.renameTo(model)) { "Unable to install model" }
+    check(tmp.renameTo(target)) { "Unable to install model" }
     manager.remove(id); prefs.edit().remove("id").remove("error").apply()
     runOnUiThread { importing=false; inspect() }
    } catch(e:Exception) {
