@@ -303,7 +303,8 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
      */
     @Override
     public void setKeyboard(@NonNull final Keyboard keyboard) {
-        // Remove any pending messages, except dismissing preview and key repeat.
+        // Release previews from the previous layout before switching keys.
+        clearKeyPreviews();
         mTimerHandler.cancelLongPressTimers();
         super.setKeyboard(keyboard);
         mKeyDetector.setKeyboard(
@@ -399,9 +400,11 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
     }
 
     private void dismissKeyPreview(@NonNull final Key key) {
-        if (isHardwareAccelerated()) {
-            mKeyPreviewChoreographer.dismissKeyPreview(key);
-        }
+        mKeyPreviewChoreographer.dismissKeyPreview(key);
+    }
+
+    private void clearKeyPreviews() {
+        if (mKeyPreviewChoreographer.dismissAllKeyPreviews()) invalidate();
     }
 
     public void setSlidingKeyInputPreviewEnabled(final boolean enabled) {
@@ -472,6 +475,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
 
     @Override
     protected void onDetachedFromWindow() {
+        mKeyPreviewChoreographer.clearDetachedPreviews();
         super.onDetachedFromWindow();
         mDrawingPreviewPlacerView.removeAllViews();
     }
@@ -591,9 +595,15 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
             }
             // Non distinct multitouch screen support
             mNonDistinctMultitouchHelper.processMotionEvent(event, mKeyDetector);
+            clearPreviewsAtGestureEnd(event);
             return true;
         }
         return processMotionEvent(event);
+    }
+
+    private void clearPreviewsAtGestureEnd(final MotionEvent event) {
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) clearKeyPreviews();
     }
 
     public boolean processMotionEvent(final MotionEvent event) {
@@ -602,12 +612,16 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         final PointerTracker tracker = PointerTracker.getPointerTracker(id);
         // When a popup keys panel is showing, we should ignore other fingers' single touch events
         // other than the finger that is showing the popup keys panel.
-        if (isShowingPopupKeysPanel() && !tracker.isShowingPopupKeysPanel()
-                && PointerTracker.getActivePointerTrackerCount() == 1) {
+        try {
+            if (isShowingPopupKeysPanel() && !tracker.isShowingPopupKeysPanel()
+                    && PointerTracker.getActivePointerTrackerCount() == 1) {
+                return true;
+            }
+            tracker.processMotionEvent(event, mKeyDetector);
             return true;
+        } finally {
+            clearPreviewsAtGestureEnd(event);
         }
-        tracker.processMotionEvent(event, mKeyDetector);
-        return true;
     }
 
     public void cancelAllOngoingEvents() {
@@ -617,6 +631,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         mSlidingKeyInputDrawingPreview.dismissSlidingKeyInputPreview();
         PointerTracker.dismissAllPopupKeysPanels();
         PointerTracker.cancelAllPointerTrackers();
+        clearKeyPreviews();
     }
 
     public void closing() {
@@ -625,6 +640,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
     }
 
     public void onHideWindow() {
+        clearKeyPreviews();
         onDismissPopupKeysPanel();
         final MainKeyboardAccessibilityDelegate accessibilityDelegate = mAccessibilityDelegate;
         if (accessibilityDelegate != null

@@ -614,6 +614,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onDestroy() {
+        com.whispertype.VoiceCapture.onKeyboardHidden();
         mClipboardHistoryManager.onDestroy();
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
@@ -929,6 +930,7 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public void onWindowHidden() {
+        com.whispertype.VoiceCapture.onKeyboardHidden();
         super.onWindowHidden();
         Log.i(TAG, "onWindowHidden");
         closeMainKeyboard();

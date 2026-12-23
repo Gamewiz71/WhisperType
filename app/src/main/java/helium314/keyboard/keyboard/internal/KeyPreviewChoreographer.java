@@ -74,6 +74,26 @@ public final class KeyPreviewChoreographer {
         mFreeKeyPreviewViews.add(keyPreviewView);
     }
 
+    // Any gesture ending or keyboard change must release every outstanding preview,
+    // including previews whose original pointer lost its matching UP event.
+    public boolean dismissAllKeyPreviews() {
+        if (mShowingKeyPreviewViews.isEmpty()) return false;
+        mShowingKeyPreviewViews.forEach((key, view) -> {
+            key.onReleased();
+            view.setTag(null);
+            view.setVisibility(View.INVISIBLE);
+            mFreeKeyPreviewViews.add(view);
+        });
+        mShowingKeyPreviewViews.clear();
+        return true;
+    }
+
+    // Detached views cannot be reused from the pool after their parent removes them.
+    public void clearDetachedPreviews() {
+        dismissAllKeyPreviews();
+        mFreeKeyPreviewViews.clear();
+    }
+
     public void placeAndShowKeyPreview(final Key key, final KeyboardIconsSet iconsSet,
             final KeyDrawParams drawParams, final int fullKeyboardViewWidth, final int[] keyboardOrigin,
             final ViewGroup placerView) {
