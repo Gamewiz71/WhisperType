@@ -17,6 +17,48 @@ import java.io.File
 
 class SetupActivity: Activity() {
  private lateinit var tinyStatus: TextView
+ private lateinit var tinyDownload: Button
+ private lateinit var tinyProgress: ProgressBar
+ private fun downloadTiny() {
+  tinyDownload.isEnabled=false
+  tinyProgress.visibility=View.VISIBLE
+  tinyProgress.progress=0
+  val root="https://raw.githubusercontent.com/dkaraush/tinyasr/e034289132667fa8e87dd8d474a4dc59d447b2dc/models/"
+  Thread {
+   try {
+    val files=listOf("en-ru-uk.tzf.gz" to "tinyasr-model.tzf","silero_vad.onnx.gz" to "tinyasr-vad.onnx")
+    for((index,pair) in files.withIndex()) {
+     val target=File(filesDir,pair.second)
+     val tmp=File.createTempFile("tiny-download-", ".tmp",filesDir)
+     try {
+      val conn=java.net.URL(root+pair.first).openConnection() as java.net.HttpURLConnection
+      conn.connectTimeout=15000; conn.readTimeout=30000
+      try {
+       check(conn.responseCode==200) { "HTTP "+conn.responseCode }
+       val total=conn.contentLength.toLong()
+       var bytes=0L
+       val counted=object:java.io.FilterInputStream(conn.inputStream) {
+        override fun read(b:ByteArray,off:Int,len:Int):Int {
+         val n=super.read(b,off,len)
+         if(n>0) { bytes+=n; val pct=if(total>0) (bytes*50/total).toInt().coerceIn(0,50) else 0
+          runOnUiThread { tinyProgress.isIndeterminate=total<=0; tinyProgress.progress=index*50+pct; tinyStatus.text="Downloading "+pair.first+" ("+(bytes/1048576)+" MB)" }
+         }
+         return n
+        }
+       }
+       java.util.zip.GZIPInputStream(counted).use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
+       check(tmp.length()>1024) { "Incomplete model" }
+       if(index==0) tmp.inputStream().use { val h=ByteArray(3); check(it.read(h)==3 && String(h,Charsets.US_ASCII)=="TZF") }
+       check(tmp.renameTo(target)) { "Installation failed" }
+      } finally { conn.disconnect() }
+     } finally { tmp.delete() }
+    }
+    TinyAsrEngine().use { it.preload(File(filesDir,"tinyasr-model.tzf"),File(filesDir,"tinyasr-vad.onnx")) }
+    runOnUiThread { tinyProgress.isIndeterminate=false; tinyProgress.progress=100; tinyStatus.text="TinyASR installed and verified. Select TinyASR above." }
+   } catch(e:Throwable) { runOnUiThread { tinyStatus.text="TinyASR installation failed: "+e.message } }
+   finally { runOnUiThread { tinyDownload.isEnabled=true; tinyProgress.isIndeterminate=false } }
+  }.start()
+ }
  private lateinit var status: TextView
  private fun tinyReady()=File(filesDir,"tinyasr-model.tzf").isFile && File(filesDir,"tinyasr-vad.onnx").isFile
  private fun importTiny(request:Int) {
@@ -106,6 +148,8 @@ class SetupActivity: Activity() {
    if(key==voicePrefs.getString("engine","whisper")) engineChoices.check(option.id)
   }
   tinyStatus=TextView(this).apply { text=if(tinyReady()) "TinyASR files imported" else "Import an English-compatible TZF pack and Silero VAD ONNX file"; setTextColor(Color.WHITE) }
+  tinyDownload=Button(this).apply { text="Download TinyASR model"; setOnClickListener { downloadTiny() } }
+  tinyProgress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { max=100; visibility=View.GONE }
   val importPack=Button(this).apply { text="Import TinyASR model (.tzf)"; setOnClickListener { importTiny(81) } }
   val importVad=Button(this).apply { text="Import Silero VAD (.onnx)"; setOnClickListener { importTiny(82) } }
   val modeTitle=TextView(this).apply { text="TinyASR transcription mode"; textSize=20f; setTextColor(Color.WHITE) }
@@ -122,7 +166,7 @@ class SetupActivity: Activity() {
   val back=Button(this).apply { text="Return to keyboard"; setOnClickListener { finish() } }
   val panel=LinearLayout(this).apply {
    orientation=LinearLayout.VERTICAL; setBackgroundColor(0xff1c1c1e.toInt()); setPadding(pad,pad,pad,pad)
-   for(v in listOf(title,engineTitle,engineChoices,tinyStatus,importPack,importVad,modeTitle,modeChoices,modeNote,subtitle,modelChoices,download,status,progress,cancel,permission,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
+   for(v in listOf(title,engineTitle,engineChoices,tinyStatus,tinyDownload,tinyProgress,importPack,importVad,modeTitle,modeChoices,modeNote,subtitle,modelChoices,download,status,progress,cancel,permission,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
   }
   val scroll=ScrollView(this).apply { setBackgroundColor(0xff1c1c1e.toInt()); isFillViewport=true; addView(panel) }
   ViewCompat.setOnApplyWindowInsetsListener(scroll) { view,insets ->
