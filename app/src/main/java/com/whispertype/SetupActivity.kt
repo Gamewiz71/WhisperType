@@ -19,46 +19,78 @@ class SetupActivity: Activity() {
  private lateinit var tinyStatus: TextView
  private lateinit var tinyDownload: Button
  private lateinit var tinyProgress: ProgressBar
+ private val tinyPrefs get()=getSharedPreferences("tiny_download",MODE_PRIVATE)
+ private lateinit var tinyCancel: Button
+ private var tinyImporting=false
+ private var tinyLastBytes=0L
+ private var tinyLastTime=0L
+ private var tinyRate=0.0
+ private val tinyNames=listOf("en-ru-uk.tzf.gz","silero_vad.onnx.gz")
  private fun downloadTiny() {
-  tinyDownload.isEnabled=false
-  tinyProgress.visibility=View.VISIBLE
-  tinyProgress.progress=0
+  if(tinyImporting || tinyPrefs.getLong("id0",-1)>=0) return
   val root="https://raw.githubusercontent.com/dkaraush/tinyasr/e034289132667fa8e87dd8d474a4dc59d447b2dc/models/"
+  val ids=mutableListOf<Long>()
+  try {
+   for(name in tinyNames) ids.add(manager.enqueue(DownloadManager.Request(Uri.parse(root+name))
+    .setTitle("WhisperType: "+name).setAllowedOverMetered(true).setAllowedOverRoaming(false)
+    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)))
+   tinyPrefs.edit().putLong("id0",ids[0]).putLong("id1",ids[1]).apply()
+   tinyLastTime=0; tinyRate=0.0; inspectTiny()
+  } catch(e:Exception) { ids.forEach { manager.remove(it) }; tinyStatus.text="Download failed: "+e.message }
+ }
+ private fun cancelTiny() {
+  if(tinyImporting) return
+  for(i in 0..1) { val id=tinyPrefs.getLong("id"+i,-1); if(id>=0) manager.remove(id) }
+  tinyPrefs.edit().clear().apply()
+  tinyProgress.visibility=View.GONE; tinyCancel.visibility=View.GONE; tinyDownload.isEnabled=true
+  tinyStatus.text="Download cancelled. Tap download to retry."
+ }
+ private fun inspectTiny() {
+  if(tinyImporting) return
+  val ids=(0..1).map { tinyPrefs.getLong("id"+it,-1) }
+  if(ids.any { it<0 }) return
+  tinyDownload.isEnabled=false; tinyCancel.visibility=View.VISIBLE; tinyProgress.visibility=View.VISIBLE
+  try {
+   var bytes=0L; var total=0L; var known=true; var complete=true; var paused=false
+   for(id in ids) manager.query(DownloadManager.Query().setFilterById(id)).use { c ->
+    check(c.moveToFirst()) { "Download missing" }
+    fun num(key:String)=c.getLong(c.getColumnIndexOrThrow(key))
+    val state=num(DownloadManager.COLUMN_STATUS).toInt()
+    check(state!=DownloadManager.STATUS_FAILED) { "Android download error "+num(DownloadManager.COLUMN_REASON) }
+    complete=complete && state==DownloadManager.STATUS_SUCCESSFUL
+    paused=paused || state==DownloadManager.STATUS_PAUSED
+    bytes+=num(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR).coerceAtLeast(0)
+    val size=num(DownloadManager.COLUMN_TOTAL_SIZE_BYTES); if(size<=0) known=false else total+=size
+   }
+   val now=android.os.SystemClock.elapsedRealtime()
+   if(tinyLastTime>0 && now>tinyLastTime) { val rate=(bytes-tinyLastBytes).coerceAtLeast(0)*1000.0/(now-tinyLastTime); tinyRate=if(tinyRate==0.0) rate else tinyRate*0.7+rate*0.3 }
+   tinyLastTime=now; tinyLastBytes=bytes
+   tinyProgress.isIndeterminate=!known
+   if(known && total>0) tinyProgress.progress=(bytes*100/total).coerceIn(0,100).toInt()
+   val eta=if(known && tinyRate>0) " · "+((total-bytes).coerceAtLeast(0)/tinyRate).toLong()+"s left" else ""
+   tinyStatus.text=(if(paused) "Paused; Android will resume" else "Downloading TinyASR")+"\n"+(bytes/1048576)+" MB · "+String.format(java.util.Locale.US,"%.2f MB/s",tinyRate/1048576)+eta
+   if(complete) installTiny(ids)
+  } catch(e:Exception) { cancelTiny(); tinyStatus.text="Download failed: "+e.message }
+ }
+ private fun installTiny(ids:List<Long>) {
+  tinyImporting=true; tinyCancel.visibility=View.GONE; tinyStatus.text="Verifying model files…"
   Thread {
+   val temps=mutableListOf<File>()
    try {
-    val files=listOf("en-ru-uk.tzf.gz" to "tinyasr-model.tzf","silero_vad.onnx.gz" to "tinyasr-vad.onnx")
-    for((index,pair) in files.withIndex()) {
-     val target=File(filesDir,pair.second)
-     val tmp=File.createTempFile("tiny-download-", ".tmp",filesDir)
-     try {
-      val conn=java.net.URL(root+pair.first).openConnection() as java.net.HttpURLConnection
-      conn.connectTimeout=15000; conn.readTimeout=30000
-      try {
-       check(conn.responseCode==200) { "HTTP "+conn.responseCode }
-       val total=conn.contentLength.toLong()
-       var bytes=0L
-       var lastUpdate=0L
-       val counted=object:java.io.FilterInputStream(conn.inputStream) {
-        override fun read(b:ByteArray,off:Int,len:Int):Int {
-         val n=super.read(b,off,len)
-         if(n>0) { bytes+=n; val pct=if(total>0) (bytes*50/total).toInt().coerceIn(0,50) else 0
-          if(android.os.SystemClock.elapsedRealtime()-lastUpdate>200) { lastUpdate=android.os.SystemClock.elapsedRealtime(); val mb=bytes/1048576; runOnUiThread { tinyProgress.isIndeterminate=total<=0; tinyProgress.progress=index*50+pct; tinyStatus.text="Downloading "+pair.first+" ("+mb+" MB)" } }
-         }
-         return n
-        }
-       }
-       java.util.zip.GZIPInputStream(counted).use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
-       check(tmp.length()>1024) { "Incomplete model" }
-       if(index==0) tmp.inputStream().use { val h=ByteArray(3); check(it.read(h)==3 && String(h,Charsets.US_ASCII)=="TZF") }
-       check(tmp.renameTo(target)) { "Installation failed" }
-      } finally { conn.disconnect() }
-     } finally { tmp.delete() }
+    for(id in ids) {
+     val tmp=File.createTempFile("tiny-download-", ".tmp",filesDir); temps.add(tmp)
+     manager.openDownloadedFile(id).use { fd -> java.io.FileInputStream(fd.fileDescriptor).use { raw ->
+      java.util.zip.GZIPInputStream(raw).use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
+     } }
+     check(tmp.length()>1024) { "Incomplete model" }
     }
-    TinyAsrEngine().use { it.preload(File(filesDir,"tinyasr-model.tzf"),File(filesDir,"tinyasr-vad.onnx")) }
-    getSharedPreferences("voice_engine",MODE_PRIVATE).edit().putString("engine","tinyasr").apply()
-    runOnUiThread { tinyProgress.isIndeterminate=false; tinyProgress.progress=100; tinyStatus.text="TinyASR installed, verified and selected."; recreate() }
-   } catch(e:Throwable) { runOnUiThread { tinyStatus.text="TinyASR installation failed: "+e.message } }
-   finally { runOnUiThread { tinyDownload.isEnabled=true; tinyProgress.isIndeterminate=false } }
+    TinyAsrEngine().use { it.preload(temps[0],temps[1]) }
+    check(temps[0].renameTo(File(filesDir,"tinyasr-model.tzf")))
+    check(temps[1].renameTo(File(filesDir,"tinyasr-vad.onnx")))
+    ids.forEach { manager.remove(it) }; tinyPrefs.edit().clear().apply()
+    runOnUiThread { tinyStatus.text="TinyASR installed and verified. Select your engine above."; tinyProgress.progress=100 }
+   } catch(e:Throwable) { runOnUiThread { tinyImporting=false; cancelTiny(); tinyStatus.text="Installation failed: "+e.message } }
+   finally { temps.forEach { it.delete() }; runOnUiThread { tinyImporting=false; tinyDownload.isEnabled=true; tinyProgress.isIndeterminate=false } }
   }.start()
  }
  private lateinit var status: TextView
@@ -105,7 +137,7 @@ class SetupActivity: Activity() {
  private val handler=Handler(Looper.getMainLooper())
  private var importing=false
  private val poll=object:Runnable {
-  override fun run() { inspect(); handler.postDelayed(this,1000) }
+  override fun run() { inspect(); inspectTiny(); handler.postDelayed(this,1000) }
  }
  private fun refreshPermission() {
   val granted=checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
@@ -152,6 +184,7 @@ class SetupActivity: Activity() {
   tinyStatus=TextView(this).apply { text=if(tinyReady()) "TinyASR files imported" else "Import an English-compatible TZF pack and Silero VAD ONNX file"; setTextColor(Color.WHITE) }
   tinyDownload=Button(this).apply { text=if(tinyReady()) "Reinstall TinyASR model" else "Download TinyASR model"; setOnClickListener { downloadTiny() } }
   tinyProgress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { max=100; visibility=View.GONE }
+  tinyCancel=Button(this).apply { text="Cancel TinyASR download"; visibility=View.GONE; setOnClickListener { cancelTiny() } }
   val importPack=Button(this).apply { text="Import TinyASR model (.tzf)"; setOnClickListener { importTiny(81) } }
   val importVad=Button(this).apply { text="Import Silero VAD (.onnx)"; setOnClickListener { importTiny(82) } }
   val modeTitle=TextView(this).apply { text="TinyASR transcription mode"; textSize=20f; setTextColor(Color.WHITE) }
@@ -168,7 +201,7 @@ class SetupActivity: Activity() {
   val back=Button(this).apply { text="Return to keyboard"; setOnClickListener { finish() } }
   val panel=LinearLayout(this).apply {
    orientation=LinearLayout.VERTICAL; setBackgroundColor(0xff1c1c1e.toInt()); setPadding(pad,pad,pad,pad)
-   for(v in listOf(title,engineTitle,engineChoices,tinyStatus,tinyDownload,tinyProgress,importPack,importVad,modeTitle,modeChoices,modeNote,subtitle,modelChoices,download,status,progress,cancel,permission,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
+   for(v in listOf(title,engineTitle,engineChoices,tinyStatus,tinyDownload,tinyProgress,tinyCancel,importPack,importVad,modeTitle,modeChoices,modeNote,subtitle,modelChoices,download,status,progress,cancel,permission,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
   }
   val scroll=ScrollView(this).apply { setBackgroundColor(0xff1c1c1e.toInt()); isFillViewport=true; addView(panel) }
   ViewCompat.setOnApplyWindowInsetsListener(scroll) { view,insets ->
