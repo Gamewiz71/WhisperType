@@ -14,6 +14,7 @@ object VoiceCapture {
  private val tinyEngine=TinyAsrEngine()
  private val recording=AtomicBoolean(false)
  private val busy=AtomicBoolean(false)
+ private val cancelled=AtomicBoolean(false)
  private val preloading=AtomicBoolean(false)
  private val preloadWorker=Executors.newSingleThreadExecutor()
  // Warm only the installed, selected model. No microphone, audio, or inference is used.
@@ -45,6 +46,7 @@ object VoiceCapture {
  private var processingShown=false
  private fun hideIndicator() { indicator?.dismiss(); indicator=null; processingShown=false }
  @JvmStatic fun onKeyboardHidden() {
+  cancelled.set(true)
   recording.set(false)
   hideIndicator()
  }
@@ -144,10 +146,11 @@ object VoiceCapture {
    ime.startActivity(android.content.Intent(ime,SetupActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
    return
   }
-  recording.set(true); runCatching { showIndicator(ime) }; if(indicator?.isShowing!=true) notice("Listening; tap microphone again to finish")
+  cancelled.set(false); recording.set(true); runCatching { showIndicator(ime) }; if(indicator?.isShowing!=true) notice("Listening; tap microphone again to finish")
   val task=Runnable {
    var composing=false
    var completed=false
+   var lastLive=""
    try {
     if(useTiny) { tinyEngine.preload(pack,vad); if(mode!="standard") tinyEngine.begin() }
     val min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT); check(min>0)
@@ -174,14 +177,14 @@ object VoiceCapture {
       val chunk=queue.poll(100,java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
       if(useTiny) {
        val live=tinyEngine.push(chunk,0,chunk.size)
-       main.post { if(ime.currentInputConnection===connection && ime.isInputViewShown && live.isNotBlank()) { connection.setComposingText(live,1); composing=true } }
+       main.post { if(ime.currentInputConnection===connection && ime.isInputViewShown && !cancelled.get() && live!=lastLive && (live.isNotBlank() || composing)) { if(connection.setComposingText(live,1)) { composing=true; lastLive=live } else { cancelled.set(true); recording.set(false) } } }
       }
      }
     } finally { recording.set(false); capture.join() }
     captureError.get()?.let { throw it }
-    if(n>=1600 && ime.currentInputConnection===connection && ime.isInputViewShown) { main.post { if(ime.currentInputConnection===connection && ime.isInputViewShown) runCatching { showProcessing(ime) } }; fun whisper()=Engine.transcribe(model.absolutePath,audio.copyOf(n),if(key.endsWith(".en")) "en" else "auto")?.trim()
-     val result=if(useTiny) { val live=if(mode!="standard") tinyEngine.finish() else ""; if(mode=="live") live else tinyEngine.transcribe(audio,n).ifBlank { live } } else whisper(); main.post { if(result.isNullOrBlank()) Toast.makeText(ime,"No speech recognized",Toast.LENGTH_SHORT).show() else if(ime.currentInputConnection===connection && ime.isInputViewShown) { connection.commitText(result,1); completed=true } else Toast.makeText(ime,"Text field changed; transcription not inserted",Toast.LENGTH_SHORT).show() } }
-   } catch(e:Throwable) { notice(e.message ?: "Transcription failed") } finally { if(useTiny) tinyEngine.cancel(); recording.set(false); main.post { if(composing && !completed && ime.currentInputConnection===connection) connection.finishComposingText(); hideIndicator(); busy.set(false) } }
+    if(!cancelled.get() && n>=1600 && ime.currentInputConnection===connection && ime.isInputViewShown) { main.post { if(ime.currentInputConnection===connection && ime.isInputViewShown) runCatching { showProcessing(ime) } }; fun whisper()=Engine.transcribe(model.absolutePath,audio.copyOf(n),if(key.endsWith(".en")) "en" else "auto")?.trim()
+     val result=if(useTiny) { val live=if(mode!="standard") tinyEngine.finish() else ""; if(mode=="live") live else tinyEngine.transcribe(audio,n).ifBlank { live } } else whisper(); main.post { if(result.isNullOrBlank()) Toast.makeText(ime,"No speech recognized",Toast.LENGTH_SHORT).show() else if(!cancelled.get() && ime.currentInputConnection===connection && ime.isInputViewShown) { completed=connection.commitText(result,1) } else Toast.makeText(ime,"Text field changed; transcription not inserted",Toast.LENGTH_SHORT).show() } }
+   } catch(e:Throwable) { notice(e.message ?: "Transcription failed") } finally { if(useTiny) runCatching { tinyEngine.cancel() }; recording.set(false); main.post { if(composing && !completed && ime.currentInputConnection===connection) connection.finishComposingText(); hideIndicator(); busy.set(false) } }
   }
   if(useTiny) tinyWorker.execute(task) else Thread(task).start()
  }
