@@ -21,7 +21,7 @@ class SetupActivity: Activity() {
  private fun tinyReady()=File(filesDir,"tinyasr-model.tzf").isFile && File(filesDir,"tinyasr-vad.onnx").isFile
  private fun importTiny(request:Int) {
   startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
-   addCategory(android.content.Intent.CATEGORY_OPENABLE); type="application/octet-stream"
+   addCategory(android.content.Intent.CATEGORY_OPENABLE); type="*/*"
   },request)
  }
  override fun onActivityResult(requestCode:Int,resultCode:Int,data:android.content.Intent?) {
@@ -40,7 +40,7 @@ class SetupActivity: Activity() {
      tmp.inputStream().use { check(it.read(header)==3 && String(header,Charsets.US_ASCII)=="TZF") { "Expected an uncompressed TZF model" } }
     }
     check(tmp.renameTo(target)) { "Cannot install file" }
-    runOnUiThread { tinyStatus.text=if(tinyReady()) "TinyASR files imported; native engine validation pending" else "Import the remaining TinyASR file" }
+    runOnUiThread { tinyStatus.text=if(tinyReady()) "TinyASR files imported; ready for recognition testing" else "Import the remaining TinyASR file" }
    } catch(e:Exception) { runOnUiThread { tinyStatus.text="Import failed: "+e.message } }
    finally { tmp.delete() }
   }.start()
@@ -100,10 +100,10 @@ class SetupActivity: Activity() {
   val engineTitle=TextView(this).apply { text="Recognition engine"; textSize=20f; setTextColor(Color.WHITE) }
   val engineChoices=RadioGroup(this).apply { orientation=RadioGroup.VERTICAL }
   val voicePrefs=getSharedPreferences("voice_engine",MODE_PRIVATE)
-  for ((key,label) in listOf("whisper" to "Whisper (available)", "tinyasr" to "TinyASR (integration pending)")) {
-   val option=RadioButton(this).apply { id=View.generateViewId(); text=label; setTextColor(Color.WHITE); isEnabled=key=="whisper" }
+  for ((key,label) in listOf("whisper" to "Whisper (available)", "tinyasr" to "TinyASR (experimental)")) {
+   val option=RadioButton(this).apply { id=View.generateViewId(); text=label; setTextColor(Color.WHITE); setOnClickListener { voicePrefs.edit().putString("engine",key).apply() } }
    engineChoices.addView(option)
-   if(key=="whisper") engineChoices.check(option.id)
+   if(key==voicePrefs.getString("engine","whisper")) engineChoices.check(option.id)
   }
   tinyStatus=TextView(this).apply { text=if(tinyReady()) "TinyASR files imported" else "Import an English-compatible TZF pack and Silero VAD ONNX file"; setTextColor(Color.WHITE) }
   val importPack=Button(this).apply { text="Import TinyASR model (.tzf)"; setOnClickListener { importTiny(81) } }
@@ -118,7 +118,7 @@ class SetupActivity: Activity() {
    modeChoices.addView(option)
    if(voicePrefs.getString("tinyasr_mode","live_correct")==key) modeChoices.check(option.id)
   }
-  val modeNote=TextView(this).apply { text="Mode preference is saved for TinyASR. Whisper continues to transcribe after recording until the new engine is integrated."; setTextColor(0xffcccccc.toInt()); textSize=14f }
+  val modeNote=TextView(this).apply { text="TinyASR supports all three modes. Whisper uses standard transcription. Import both TinyASR files before recording."; setTextColor(0xffcccccc.toInt()); textSize=14f }
   val back=Button(this).apply { text="Return to keyboard"; setOnClickListener { finish() } }
   val panel=LinearLayout(this).apply {
    orientation=LinearLayout.VERTICAL; setBackgroundColor(0xff1c1c1e.toInt()); setPadding(pad,pad,pad,pad)
