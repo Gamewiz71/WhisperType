@@ -10,11 +10,14 @@ permissions:
   contents: read
 jobs:
   native:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install NDK
-        run: sdkmanager 'ndk;28.0.13004108'
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)
+          test -n "$SDKMANAGER"
+          "$SDKMANAGER" 'ndk;28.0.13004108'
       - name: Compile pinned TinyASR
         run: |
           set -euxo pipefail
