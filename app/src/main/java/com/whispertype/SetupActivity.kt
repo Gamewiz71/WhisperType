@@ -77,10 +77,15 @@ class SetupActivity: Activity() {
   Thread {
    val temps=mutableListOf<File>()
    try {
-    for(id in ids) {
+    for((index,id) in ids.withIndex()) {
      val tmp=File.createTempFile("tiny-download-", ".tmp",filesDir); temps.add(tmp)
      manager.openDownloadedFile(id).use { fd -> java.io.FileInputStream(fd.fileDescriptor).use { raw ->
-      java.util.zip.GZIPInputStream(raw).use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
+      val digest=java.security.MessageDigest.getInstance("SHA-256")
+      val checked=java.security.DigestInputStream(raw,digest)
+      java.util.zip.GZIPInputStream(checked).use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
+      val actual=digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+      val expected=assets.open("tinyasr-sha256.txt").bufferedReader().use { it.readLines()[index].trim() }
+      check(actual==expected) { "Model checksum mismatch" }
      } }
      check(tmp.length()>1024) { "Incomplete model" }
     }
@@ -181,7 +186,7 @@ class SetupActivity: Activity() {
    engineChoices.addView(option)
    if(key==voicePrefs.getString("engine","whisper")) engineChoices.check(option.id)
   }
-  tinyStatus=TextView(this).apply { text=if(tinyReady()) "TinyASR files imported" else "Import an English-compatible TZF pack and Silero VAD ONNX file"; setTextColor(Color.WHITE) }
+  tinyStatus=TextView(this).apply { text=if(tinyReady()) "TinyASR files imported" else "Download the offline TinyASR model and voice detector"; setTextColor(Color.WHITE) }
   tinyDownload=Button(this).apply { text=if(tinyReady()) "Reinstall TinyASR model" else "Download TinyASR model"; setOnClickListener { downloadTiny() } }
   tinyProgress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { max=100; visibility=View.GONE }
   tinyCancel=Button(this).apply { text="Cancel TinyASR download"; visibility=View.GONE; setOnClickListener { cancelTiny() } }
@@ -197,11 +202,11 @@ class SetupActivity: Activity() {
    modeChoices.addView(option)
    if(voicePrefs.getString("tinyasr_mode","live_correct")==key) modeChoices.check(option.id)
   }
-  val modeNote=TextView(this).apply { text="TinyASR supports all three modes. Whisper uses standard transcription. Import both TinyASR files before recording."; setTextColor(0xffcccccc.toInt()); textSize=14f }
+  val modeNote=TextView(this).apply { text="TinyASR supports all three modes. Whisper uses standard transcription. Download TinyASR before recording."; setTextColor(0xffcccccc.toInt()); textSize=14f }
   val back=Button(this).apply { text="Return to keyboard"; setOnClickListener { finish() } }
   val panel=LinearLayout(this).apply {
    orientation=LinearLayout.VERTICAL; setBackgroundColor(0xff1c1c1e.toInt()); setPadding(pad,pad,pad,pad)
-   for(v in listOf(title,engineTitle,engineChoices,tinyStatus,tinyDownload,tinyProgress,tinyCancel,importPack,importVad,modeTitle,modeChoices,modeNote,subtitle,modelChoices,download,status,progress,cancel,permission,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
+   for(v in listOf(title,engineTitle,engineChoices,tinyStatus,tinyDownload,tinyProgress,tinyCancel,modeTitle,modeChoices,modeNote,subtitle,modelChoices,download,status,progress,cancel,permission,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
   }
   val scroll=ScrollView(this).apply { setBackgroundColor(0xff1c1c1e.toInt()); isFillViewport=true; addView(panel) }
   ViewCompat.setOnApplyWindowInsetsListener(scroll) { view,insets ->
