@@ -23,9 +23,12 @@ jobs:
       - name: Verify upstream model download endpoints
         run: |
           ROOT=https://raw.githubusercontent.com/dkaraush/tinyasr/e034289132667fa8e87dd8d474a4dc59d447b2dc/models
+          mkdir -p app/src/main/assets
+          : > app/src/main/assets/tinyasr-sha256.txt
           for MODEL in en-ru-uk.tzf.gz silero_vad.onnx.gz; do
             curl --fail --location --retry 3 "$ROOT/$MODEL" -o "/tmp/$MODEL"
             gzip -t "/tmp/$MODEL"
+            sha256sum "/tmp/$MODEL" | cut -d' ' -f1 >> app/src/main/assets/tinyasr-sha256.txt
           done
       - name: Compile Whisper native library
         run: |
@@ -71,10 +74,10 @@ jobs:
           mkdir -p signed
           APK=$(find app/build/outputs/apk/debugNoMinify -name '*.apk' -type f -print -quit)
           test -n "$APK"
-          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias whispertype --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --out signed/WhisperType.apk "$APK"
-          "$APKSIGNER" verify --verbose --print-certs signed/WhisperType.apk
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias whispertype --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --out signed/WhisperType-5.1.apk "$APK"
+          "$APKSIGNER" verify --verbose --print-certs signed/WhisperType-5.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: WhisperType-signed
-          path: signed/WhisperType.apk
+          name: WhisperType-5.1-signed
+          path: signed/WhisperType-5.1.apk
           if-no-files-found: error
