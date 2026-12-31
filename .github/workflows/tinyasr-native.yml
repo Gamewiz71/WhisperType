@@ -1,0 +1,30 @@
+name: TinyASR native validation
+on:
+  push:
+    branches: [tinyasr-dev]
+    paths:
+      - 'app/src/main/tinyasr/**'
+      - '.github/workflows/tinyasr-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install NDK
+        run: sdkmanager 'ndk;28.0.13004108'
+      - name: Compile pinned TinyASR
+        run: |
+          set -euxo pipefail
+          git init /tmp/tinyasr
+          git -C /tmp/tinyasr remote add origin https://github.com/dkaraush/tinyasr.git
+          git -C /tmp/tinyasr fetch --depth 1 origin e034289132667fa8e87dd8d474a4dc59d447b2dc
+          git -C /tmp/tinyasr checkout --detach FETCH_HEAD
+          rustup target add aarch64-linux-android
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_HOME/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang"
+          cargo build --manifest-path /tmp/tinyasr/Cargo.toml --release --features c-api --target aarch64-linux-android
+          cmake -S app/src/main/tinyasr -B /tmp/tinyasr-build -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.0.13004108/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-23 -DTINYASR_ROOT=/tmp/tinyasr -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/tinyasr-build -j 4
+          test -s /tmp/tinyasr-build/libtinyasr_jni.so
