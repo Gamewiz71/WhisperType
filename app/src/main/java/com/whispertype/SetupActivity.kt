@@ -69,10 +69,29 @@ class SetupActivity: Activity() {
    modelButtons.add(radio)
    modelChoices.addView(radio, RadioGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
   }
+  val engineTitle=TextView(this).apply { text="Recognition engine"; textSize=20f; setTextColor(Color.WHITE) }
+  val engineChoices=RadioGroup(this).apply { orientation=RadioGroup.VERTICAL }
+  val voicePrefs=getSharedPreferences("voice_engine",MODE_PRIVATE)
+  for ((key,label) in listOf("whisper" to "Whisper (available)", "tinyasr" to "TinyASR (integration pending)")) {
+   val option=RadioButton(this).apply { id=View.generateViewId(); text=label; setTextColor(Color.WHITE); isEnabled=key=="whisper" }
+   engineChoices.addView(option)
+   if(key=="whisper") engineChoices.check(option.id)
+  }
+  val modeTitle=TextView(this).apply { text="TinyASR transcription mode"; textSize=20f; setTextColor(Color.WHITE) }
+  val modeChoices=RadioGroup(this).apply { orientation=RadioGroup.VERTICAL }
+  for ((key,label) in listOf("live" to "Live", "live_correct" to "Live + correction", "standard" to "Standard (after recording)")) {
+   val option=RadioButton(this).apply {
+    id=View.generateViewId(); text=label; setTextColor(Color.WHITE)
+    setOnClickListener { voicePrefs.edit().putString("tinyasr_mode",key).apply() }
+   }
+   modeChoices.addView(option)
+   if(voicePrefs.getString("tinyasr_mode","live_correct")==key) modeChoices.check(option.id)
+  }
+  val modeNote=TextView(this).apply { text="Mode preference is saved for TinyASR. Whisper continues to transcribe after recording until the new engine is integrated."; setTextColor(0xffcccccc.toInt()); textSize=14f }
   val back=Button(this).apply { text="Return to keyboard"; setOnClickListener { finish() } }
   val panel=LinearLayout(this).apply {
    orientation=LinearLayout.VERTICAL; setBackgroundColor(0xff1c1c1e.toInt()); setPadding(pad,pad,pad,pad)
-   for(v in listOf(title,subtitle,modelChoices,download,status,progress,cancel,permission,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
+   for(v in listOf(title,engineTitle,engineChoices,modeTitle,modeChoices,modeNote,subtitle,modelChoices,download,status,progress,cancel,permission,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
   }
   val scroll=ScrollView(this).apply { setBackgroundColor(0xff1c1c1e.toInt()); isFillViewport=true; addView(panel) }
   ViewCompat.setOnApplyWindowInsetsListener(scroll) { view,insets ->
