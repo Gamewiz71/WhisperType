@@ -16,7 +16,35 @@ import android.widget.*
 import java.io.File
 
 class SetupActivity: Activity() {
+ private lateinit var tinyStatus: TextView
  private lateinit var status: TextView
+ private fun tinyReady()=File(filesDir,"tinyasr-model.tzf").isFile && File(filesDir,"tinyasr-vad.onnx").isFile
+ private fun importTiny(request:Int) {
+  startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+   addCategory(android.content.Intent.CATEGORY_OPENABLE); type="application/octet-stream"
+  },request)
+ }
+ override fun onActivityResult(requestCode:Int,resultCode:Int,data:android.content.Intent?) {
+  super.onActivityResult(requestCode,resultCode,data)
+  if(requestCode !in 81..82 || resultCode!=RESULT_OK) return
+  val uri=data?.data ?: return
+  val target=File(filesDir,if(requestCode==81) "tinyasr-model.tzf" else "tinyasr-vad.onnx")
+  tinyStatus.text="Importing model file…"
+  Thread {
+   val tmp=File.createTempFile("tinyasr-import-", ".tmp",filesDir)
+   try {
+    contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { output -> input.copyTo(output) } } ?: error("Cannot open file")
+    check(tmp.length()>1024) { "Model file is incomplete" }
+    if(requestCode==81) {
+     val header=ByteArray(3)
+     tmp.inputStream().use { check(it.read(header)==3 && String(header,Charsets.US_ASCII)=="TZF") { "Expected an uncompressed TZF model" } }
+    }
+    check(tmp.renameTo(target)) { "Cannot install file" }
+    runOnUiThread { tinyStatus.text=if(tinyReady()) "TinyASR files imported; native engine validation pending" else "Import the remaining TinyASR file" }
+   } catch(e:Exception) { runOnUiThread { tinyStatus.text="Import failed: "+e.message } }
+   finally { tmp.delete() }
+  }.start()
+ }
  private lateinit var permission: Button
  private lateinit var download: Button
  private lateinit var progress: ProgressBar
@@ -77,6 +105,9 @@ class SetupActivity: Activity() {
    engineChoices.addView(option)
    if(key=="whisper") engineChoices.check(option.id)
   }
+  tinyStatus=TextView(this).apply { text=if(tinyReady()) "TinyASR files imported" else "Import an English-compatible TZF pack and Silero VAD ONNX file"; setTextColor(Color.WHITE) }
+  val importPack=Button(this).apply { text="Import TinyASR model (.tzf)"; setOnClickListener { importTiny(81) } }
+  val importVad=Button(this).apply { text="Import Silero VAD (.onnx)"; setOnClickListener { importTiny(82) } }
   val modeTitle=TextView(this).apply { text="TinyASR transcription mode"; textSize=20f; setTextColor(Color.WHITE) }
   val modeChoices=RadioGroup(this).apply { orientation=RadioGroup.VERTICAL }
   for ((key,label) in listOf("live" to "Live", "live_correct" to "Live + correction", "standard" to "Standard (after recording)")) {
@@ -91,7 +122,7 @@ class SetupActivity: Activity() {
   val back=Button(this).apply { text="Return to keyboard"; setOnClickListener { finish() } }
   val panel=LinearLayout(this).apply {
    orientation=LinearLayout.VERTICAL; setBackgroundColor(0xff1c1c1e.toInt()); setPadding(pad,pad,pad,pad)
-   for(v in listOf(title,engineTitle,engineChoices,modeTitle,modeChoices,modeNote,subtitle,modelChoices,download,status,progress,cancel,permission,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
+   for(v in listOf(title,engineTitle,engineChoices,tinyStatus,importPack,importVad,modeTitle,modeChoices,modeNote,subtitle,modelChoices,download,status,progress,cancel,permission,back)) addView(v,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT))
   }
   val scroll=ScrollView(this).apply { setBackgroundColor(0xff1c1c1e.toInt()); isFillViewport=true; addView(panel) }
   ViewCompat.setOnApplyWindowInsetsListener(scroll) { view,insets ->
