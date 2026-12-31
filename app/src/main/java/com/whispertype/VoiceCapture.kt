@@ -24,6 +24,10 @@ object VoiceCapture {
   preloadWorker.execute {
    try {
     if(!busy.get()) {
+     if(context.getSharedPreferences("voice_engine",android.content.Context.MODE_PRIVATE).getString("engine","whisper")=="tinyasr") {
+      tinyWorker.execute { if(!busy.get()) runCatching { tinyEngine.preload(File(context.filesDir,"tinyasr-model.tzf"),File(context.filesDir,"tinyasr-vad.onnx")) } }
+      return@execute
+     }
      val key=context.getSharedPreferences("model_download",android.content.Context.MODE_PRIVATE).getString("selected","small") ?: "small"
      val model=File(context.filesDir,if(key=="small") "model.bin" else "model-$key.bin")
      if(model.isFile && !Engine.preload(model.absolutePath))
@@ -152,7 +156,7 @@ object VoiceCapture {
     val mic=AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,maxOf(min,6400))
     val audio=ShortArray(960000); var n=0
     try { check(mic.state==AudioRecord.STATE_INITIALIZED); mic.startRecording(); while(recording.get() && n<audio.size && ime.currentInputConnection===connection && ime.isInputViewShown) { val k=mic.read(audio,n,minOf(1600,audio.size-n)); check(k>0); if(useTiny && mode!="standard") { val live=tinyEngine.push(audio,n,k); main.post { if(ime.currentInputConnection===connection && ime.isInputViewShown && live.isNotBlank()) { connection.setComposingText(live,1); composing=true } } }; n+=k } } finally { recording.set(false); runCatching { mic.stop() }; mic.release() }
-    if(n>=1600) { main.post { if(ime.currentInputConnection===connection && ime.isInputViewShown) runCatching { showProcessing(ime) } }; val result=if(useTiny) { val live=if(mode!="standard") tinyEngine.finish() else ""; if(mode=="live") live else tinyEngine.transcribe(audio,n).ifBlank { live } } else Engine.transcribe(model.absolutePath,audio.copyOf(n),if(key.endsWith(".en")) "en" else "auto")?.trim(); main.post { if(result.isNullOrBlank()) Toast.makeText(ime,"No speech recognized",Toast.LENGTH_SHORT).show() else if(ime.currentInputConnection===connection && ime.isInputViewShown) { connection.commitText(result,1); completed=true } else Toast.makeText(ime,"Text field changed; transcription not inserted",Toast.LENGTH_SHORT).show() } }
+    if(n>=1600 && ime.currentInputConnection===connection && ime.isInputViewShown) { main.post { if(ime.currentInputConnection===connection && ime.isInputViewShown) runCatching { showProcessing(ime) } }; val result=if(useTiny) { val live=if(mode!="standard") tinyEngine.finish() else ""; if(mode=="live") live else tinyEngine.transcribe(audio,n).ifBlank { live } } else Engine.transcribe(model.absolutePath,audio.copyOf(n),if(key.endsWith(".en")) "en" else "auto")?.trim(); main.post { if(result.isNullOrBlank()) Toast.makeText(ime,"No speech recognized",Toast.LENGTH_SHORT).show() else if(ime.currentInputConnection===connection && ime.isInputViewShown) { connection.commitText(result,1); completed=true } else Toast.makeText(ime,"Text field changed; transcription not inserted",Toast.LENGTH_SHORT).show() } }
    } catch(e:Throwable) { notice(e.message ?: "Transcription failed") } finally { if(useTiny) tinyEngine.cancel(); recording.set(false); main.post { if(composing && !completed && ime.currentInputConnection===connection) connection.finishComposingText(); hideIndicator(); busy.set(false) } }
   }
   if(useTiny) tinyWorker.execute(task) else Thread(task).start()
