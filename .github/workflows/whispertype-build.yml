@@ -1,5 +1,8 @@
 name: WhisperType APK
 on:
+  push:
+    branches: [tinyasr-dev]
+    paths: ['.github/workflows/whispertype-build.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,6 +20,13 @@ jobs:
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)
           test -n "$SDKMANAGER"
           "$SDKMANAGER" 'platforms;android-36' 'ndk;28.0.13004108'
+      - name: Verify upstream model download endpoints
+        run: |
+          ROOT=https://raw.githubusercontent.com/dkaraush/tinyasr/e034289132667fa8e87dd8d474a4dc59d447b2dc/models
+          for MODEL in en-ru-uk.tzf.gz silero_vad.onnx.gz; do
+            curl --fail --location --retry 3 "$ROOT/$MODEL" -o "/tmp/$MODEL"
+            gzip -t "/tmp/$MODEL"
+          done
       - name: Compile Whisper native library
         run: |
           cmake -S app/src/main/whispercpp -B /tmp/whisper-build -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.0.13004108/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-23 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release
