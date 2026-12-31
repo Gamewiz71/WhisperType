@@ -1,8 +1,5 @@
 name: WhisperType APK
 on:
-  push:
-    branches: [tinyasr-dev]
-    paths: ['.github/workflows/whispertype-build.yml']
   workflow_dispatch:
 permissions:
   contents: read
