@@ -37,11 +37,12 @@ class SetupActivity: Activity() {
        check(conn.responseCode==200) { "HTTP "+conn.responseCode }
        val total=conn.contentLength.toLong()
        var bytes=0L
+       var lastUpdate=0L
        val counted=object:java.io.FilterInputStream(conn.inputStream) {
         override fun read(b:ByteArray,off:Int,len:Int):Int {
          val n=super.read(b,off,len)
          if(n>0) { bytes+=n; val pct=if(total>0) (bytes*50/total).toInt().coerceIn(0,50) else 0
-          runOnUiThread { tinyProgress.isIndeterminate=total<=0; tinyProgress.progress=index*50+pct; tinyStatus.text="Downloading "+pair.first+" ("+(bytes/1048576)+" MB)" }
+          if(android.os.SystemClock.elapsedRealtime()-lastUpdate>200) { lastUpdate=android.os.SystemClock.elapsedRealtime(); val mb=bytes/1048576; runOnUiThread { tinyProgress.isIndeterminate=total<=0; tinyProgress.progress=index*50+pct; tinyStatus.text="Downloading "+pair.first+" ("+mb+" MB)" } }
          }
          return n
         }
@@ -54,7 +55,8 @@ class SetupActivity: Activity() {
      } finally { tmp.delete() }
     }
     TinyAsrEngine().use { it.preload(File(filesDir,"tinyasr-model.tzf"),File(filesDir,"tinyasr-vad.onnx")) }
-    runOnUiThread { tinyProgress.isIndeterminate=false; tinyProgress.progress=100; tinyStatus.text="TinyASR installed and verified. Select TinyASR above." }
+    getSharedPreferences("voice_engine",MODE_PRIVATE).edit().putString("engine","tinyasr").apply()
+    runOnUiThread { tinyProgress.isIndeterminate=false; tinyProgress.progress=100; tinyStatus.text="TinyASR installed, verified and selected."; recreate() }
    } catch(e:Throwable) { runOnUiThread { tinyStatus.text="TinyASR installation failed: "+e.message } }
    finally { runOnUiThread { tinyDownload.isEnabled=true; tinyProgress.isIndeterminate=false } }
   }.start()
@@ -148,7 +150,7 @@ class SetupActivity: Activity() {
    if(key==voicePrefs.getString("engine","whisper")) engineChoices.check(option.id)
   }
   tinyStatus=TextView(this).apply { text=if(tinyReady()) "TinyASR files imported" else "Import an English-compatible TZF pack and Silero VAD ONNX file"; setTextColor(Color.WHITE) }
-  tinyDownload=Button(this).apply { text="Download TinyASR model"; setOnClickListener { downloadTiny() } }
+  tinyDownload=Button(this).apply { text=if(tinyReady()) "Reinstall TinyASR model" else "Download TinyASR model"; setOnClickListener { downloadTiny() } }
   tinyProgress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { max=100; visibility=View.GONE }
   val importPack=Button(this).apply { text="Import TinyASR model (.tzf)"; setOnClickListener { importTiny(81) } }
   val importVad=Button(this).apply { text="Import Silero VAD (.onnx)"; setOnClickListener { importTiny(82) } }
