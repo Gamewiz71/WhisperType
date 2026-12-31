@@ -74,10 +74,10 @@ jobs:
           mkdir -p signed
           APK=$(find app/build/outputs/apk/debugNoMinify -name '*.apk' -type f -print -quit)
           test -n "$APK"
-          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias whispertype --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --out signed/WhisperType-5.1.apk "$APK"
-          "$APKSIGNER" verify --verbose --print-certs signed/WhisperType-5.1.apk
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias whispertype --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --out signed/WhisperType-5.2.apk "$APK"
+          "$APKSIGNER" verify --verbose --print-certs signed/WhisperType-5.2.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: WhisperType-5.1-signed
-          path: signed/WhisperType-5.1.apk
+          name: WhisperType-5.2-signed
+          path: signed/WhisperType-5.2.apk
           if-no-files-found: error
